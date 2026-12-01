@@ -1,0 +1,1472 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SafeKitchen - Sistema de Segurança & Monitoramento IoT</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#f0fdf4',
+                            500: '#22c55e',
+                            600: '#16a34a',
+                            700: '#15803d',
+                        },
+                        hazard: {
+                            warning: '#f59e0b',
+                            danger: '#ef4444',
+                            safe: '#10b981'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        /* Custom Glowing pulse effects for hazard indicator */
+        .pulse-danger {
+            animation: pulse-red 1.5s infinite;
+        }
+        .pulse-safe {
+            animation: pulse-green 2.5s infinite;
+        }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        @keyframes pulse-green {
+            0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5); }
+            70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        /* Custom Scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col antialiased selection:bg-emerald-500 selection:text-slate-900">
+
+    <!-- CRITICAL ALARM BANNER (HIDDEN BY DEFAULT) -->
+    <div id="alarmBanner" class="hidden bg-red-600 text-white px-4 py-3 shadow-lg transition-all duration-300 animate-bounce">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+                <i class="fa-solid fa-triangle-exclamation text-2xl animate-pulse"></i>
+                <div>
+                    <span class="font-extrabold text-lg uppercase tracking-wider">ALERTA CRÍTICO DE SEGURANÇA!</span>
+                    <p id="alarmBannerText" class="text-sm font-medium text-red-100">Vazamento de gás detectado acima do limite seguro. Válvula solenóide fechada automaticamente!</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-3">
+                <button onclick="silenceSiren()" class="bg-white text-red-700 hover:bg-red-50 font-bold px-4 py-1.5 rounded-lg text-sm transition shadow">
+                    <i class="fa-solid fa-volume-xmark mr-1"></i> Silenciar Sirene
+                </button>
+                <button onclick="resetSimulation()" class="bg-red-950 hover:bg-red-900 text-white font-semibold px-4 py-1.5 rounded-lg text-sm border border-red-500/40 transition">
+                    Normalizar Sistema
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN HEADER NAV -->
+    <header class="bg-slate-900/90 border-b border-slate-800 sticky top-0 z-30 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            
+            <!-- BRAND LOGO -->
+            <div class="flex items-center space-x-3">
+                <div class="relative flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 text-slate-950 font-black text-xl shadow-lg shadow-emerald-950/40">
+                    <i class="fa-solid fa-shield-halved text-slate-950 text-xl"></i>
+                    <i class="fa-solid fa-fire text-amber-300 text-xs absolute bottom-1 right-1"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-xl font-black tracking-tight text-white">Safe<span class="text-emerald-400">Kitchen</span></h1>
+                        <span class="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-mono font-bold uppercase border border-slate-700">IoT v2.4</span>
+                    </div>
+                    <p class="text-xs text-slate-400">Prevenção de Incêndios & Monitoramento Residencial/Comercial</p>
+                </div>
+            </div>
+
+            <!-- SYSTEM STATUS & CLOCK -->
+            <div class="flex items-center space-x-4">
+                <!-- Status Badge -->
+                <div id="statusBadgeContainer" class="flex items-center bg-emerald-950/70 border border-emerald-500/40 text-emerald-400 px-3 py-1.5 rounded-full text-xs font-semibold space-x-2">
+                    <span id="statusPulseDot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 pulse-safe"></span>
+                    <span id="statusBadgeText" class="tracking-wide">SISTEMA OPERACIONAL / SEGURO</span>
+                </div>
+
+                <!-- Clock -->
+                <div class="hidden md:flex flex-col text-right border-l border-slate-800 pl-4 font-mono text-xs text-slate-400">
+                    <span id="liveClock" class="font-bold text-slate-200">14:50:00</span>
+                    <span id="liveDate" class="text-[10px] text-slate-500">11 NOV 2026</span>
+                </div>
+
+                <!-- Emergency Cutoff Button Header CTA -->
+                <button onclick="openEmergencyModal()" class="bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-500 hover:to-rose-600 text-white font-bold text-xs uppercase tracking-wider px-4 py-2.5 rounded-xl shadow-md shadow-red-950/50 hover:shadow-red-600/30 transition flex items-center space-x-2 border border-red-500/30">
+                    <i class="fa-solid fa-power-off text-sm"></i>
+                    <span class="hidden sm:inline">Corte de Gás</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- TEST & SIMULATION CONTROL BAR -->
+    <section class="bg-slate-900/60 border-b border-slate-800 px-4 py-2">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between text-xs text-slate-400 gap-2">
+            <div class="flex items-center space-x-2">
+                <i class="fa-solid fa-vial text-emerald-400"></i>
+                <span class="font-semibold text-slate-300">Painel de Teste de Incidentes:</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="simulateGasLeak()" class="bg-slate-800 hover:bg-amber-950/80 hover:text-amber-300 text-slate-300 border border-slate-700 hover:border-amber-600 px-2.5 py-1 rounded transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-gas-pump text-amber-500"></i> Simular Vazamento de Gás
+                </button>
+                <button onclick="simulateHighTemp()" class="bg-slate-800 hover:bg-orange-950/80 hover:text-orange-300 text-slate-300 border border-slate-700 hover:border-orange-600 px-2.5 py-1 rounded transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-temperature-arrow-up text-orange-500"></i> Simular Superaquecimento
+                </button>
+                <button onclick="resetSimulation()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-2.5 py-1 rounded transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-rotate-right"></i> Resetar Valores
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- NEW: ESP32 WI-FI REAL HARDWARE CONNECTION BAR -->
+    <section class="bg-slate-900/90 border-b border-slate-800 px-4 py-3 bg-gradient-to-r from-slate-900 via-slate-900 to-emerald-950/40">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex flex-wrap items-center gap-3">
+                <div class="flex items-center space-x-2 text-emerald-400 font-bold">
+                    <i class="fa-solid fa-wifi text-sm animate-pulse"></i>
+                    <span class="text-white">Conexão Wi-Fi ESP32:</span>
+                </div>
+
+                <!-- Mode Switch Selector -->
+                <div class="flex items-center bg-slate-950 p-1 rounded-lg border border-slate-800">
+                    <button id="btnModeSim" onclick="setDataSourceMode('SIM')" class="px-2.5 py-1 rounded text-[11px] font-bold transition bg-emerald-600 text-white">
+                        Simulação
+                    </button>
+                    <button id="btnModeEsp" onclick="setDataSourceMode('ESP32')" class="px-2.5 py-1 rounded text-[11px] font-bold transition text-slate-400 hover:text-white">
+                        Hardware ESP32
+                    </button>
+                </div>
+
+                <!-- Host / IP Input -->
+                <div class="flex items-center space-x-1.5">
+                    <label for="espIpInput" class="text-slate-400 font-mono text-[11px]">ws://</label>
+                    <input type="text" id="espIpInput" value="192.168.1.100" placeholder="192.168.1.100" class="bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs px-2.5 py-1 rounded-lg w-36 focus:outline-none focus:border-emerald-500">
+                    <span class="text-slate-500 font-mono">:81</span>
+                </div>
+
+                <!-- Connect/Disconnect Toggle -->
+                <button id="btnConnectEsp" onclick="toggleEsp32Connection()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1 rounded-lg transition border border-emerald-500 flex items-center gap-1.5 shadow">
+                    <i class="fa-solid fa-plug text-xs"></i>
+                    <span>Conectar ESP32</span>
+                </button>
+            </div>
+
+            <div class="flex items-center space-x-3">
+                <!-- Dynamic Status Badge -->
+                <div id="espStatusBadge" class="flex items-center space-x-1.5 text-[11px] bg-slate-950 px-2.5 py-1 rounded-full border border-slate-800 text-slate-400 font-mono">
+                    <span id="espStatusDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                    <span id="espStatusText">Desconectado</span>
+                </div>
+
+                <!-- View C++ ESP32 Firmware Code Button -->
+                <button onclick="openCppModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold px-2.5 py-1 rounded-lg border border-slate-700 text-[11px] transition flex items-center gap-1">
+                    <i class="fa-solid fa-code text-emerald-400"></i> Código ESP32 (C++)
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- MAIN DASHBOARD CONTENT -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- 1. SENSOR CARDS GRID (TELEMETRY) -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+
+            <!-- CARD 1: GAS GLP -->
+            <div id="cardGas" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 transition-all duration-300 hover:border-slate-700 relative overflow-hidden group">
+                <div class="flex justify-between items-start mb-3">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Nível de Gás (GLP/LPG)</p>
+                        <h3 id="valGasPpm" class="text-2xl font-black text-white font-mono mt-0.5">142 <span class="text-sm font-normal text-slate-400">PPM</span></h3>
+                    </div>
+                    <div id="iconBgGas" class="p-3 rounded-xl bg-emerald-950/60 text-emerald-400 border border-emerald-500/20">
+                        <i class="fa-solid fa-cloud-bolt text-lg"></i>
+                    </div>
+                </div>
+                <!-- Progress meter -->
+                <div class="space-y-1.5">
+                    <div class="flex justify-between text-[11px] font-medium text-slate-400">
+                        <span>Status: <strong id="statusGasText" class="text-emerald-400">Seguro</strong></span>
+                        <span id="gasThresholdLabel">Limite: 300 PPM</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="barGas" class="h-full bg-emerald-500 transition-all duration-500 rounded-full" style="width: 28%;"></div>
+                    </div>
+                </div>
+                <div class="mt-3 pt-2 border-t border-slate-800/80 flex justify-between items-center text-[10px] text-slate-500">
+                    <span>Sensor MQ-5 (Cozinha)</span>
+                    <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> GPIO 34 (ADC)</span>
+                </div>
+            </div>
+
+            <!-- CARD 2: CO & SMOKE -->
+            <div id="cardSmoke" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 transition-all duration-300 hover:border-slate-700 relative overflow-hidden group">
+                <div class="flex justify-between items-start mb-3">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Fumaça / CO (Monóxido)</p>
+                        <h3 id="valSmokePpm" class="text-2xl font-black text-white font-mono mt-0.5">18 <span class="text-sm font-normal text-slate-400">PPM</span></h3>
+                    </div>
+                    <div id="iconBgSmoke" class="p-3 rounded-xl bg-emerald-950/60 text-emerald-400 border border-emerald-500/20">
+                        <i class="fa-solid fa-smog text-lg"></i>
+                    </div>
+                </div>
+                <!-- Progress meter -->
+                <div class="space-y-1.5">
+                    <div class="flex justify-between text-[11px] font-medium text-slate-400">
+                        <span>Ar: <strong id="statusSmokeText" class="text-emerald-400">Limpo</strong></span>
+                        <span>Limite: 50 PPM</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="barSmoke" class="h-full bg-emerald-500 transition-all duration-500 rounded-full" style="width: 15%;"></div>
+                    </div>
+                </div>
+                <div class="mt-3 pt-2 border-t border-slate-800/80 flex justify-between items-center text-[10px] text-slate-500">
+                    <span>Sensor MQ-7 (Teto/Coifa)</span>
+                    <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> GPIO 35 (ADC1)</span>
+                </div>
+            </div>
+
+            <!-- CARD 3: AMBIENT TEMPERATURE -->
+            <div id="cardTemp" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 transition-all duration-300 hover:border-slate-700 relative overflow-hidden group">
+                <div class="flex justify-between items-start mb-3">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Temperatura Cozinha</p>
+                        <h3 id="valTempC" class="text-2xl font-black text-white font-mono mt-0.5">26.4 <span class="text-sm font-normal text-slate-400">°C</span></h3>
+                    </div>
+                    <div id="iconBgTemp" class="p-3 rounded-xl bg-emerald-950/60 text-emerald-400 border border-emerald-500/20">
+                        <i class="fa-solid fa-temperature-half text-lg"></i>
+                    </div>
+                </div>
+                <!-- Progress meter -->
+                <div class="space-y-1.5">
+                    <div class="flex justify-between text-[11px] font-medium text-slate-400">
+                        <span>Térmico: <strong id="statusTempText" class="text-emerald-400">Normal</strong></span>
+                        <span id="tempThresholdLabel">Alerta: 45.0 °C</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="barTemp" class="h-full bg-emerald-500 transition-all duration-500 rounded-full" style="width: 40%;"></div>
+                    </div>
+                </div>
+                <div class="mt-3 pt-2 border-t border-slate-800/80 flex justify-between items-center text-[10px] text-slate-500">
+                    <span>Sensor DHT22 (Ambiente)</span>
+                    <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> GPIO 27 (Dados)</span>
+                </div>
+            </div>
+
+            <!-- CARD 4: HUMIDITY / AIR QUALITY -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 transition-all duration-300 hover:border-slate-700 relative overflow-hidden group">
+                <div class="flex justify-between items-start mb-3">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Umidade Relativa</p>
+                        <h3 id="valHumidity" class="text-2xl font-black text-white font-mono mt-0.5">58 <span class="text-sm font-normal text-slate-400">%</span></h3>
+                    </div>
+                    <div class="p-3 rounded-xl bg-blue-950/60 text-blue-400 border border-blue-500/20">
+                        <i class="fa-solid fa-droplet text-lg"></i>
+                    </div>
+                </div>
+                <!-- Progress meter -->
+                <div class="space-y-1.5">
+                    <div class="flex justify-between text-[11px] font-medium text-slate-400">
+                        <span>Qualidade do Ar: <strong class="text-blue-400">Boa</strong></span>
+                        <span>Faixa Ideal: 40-70%</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="barHumidity" class="h-full bg-blue-500 transition-all duration-500 rounded-full" style="width: 58%;"></div>
+                    </div>
+                </div>
+                <div class="mt-3 pt-2 border-t border-slate-800/80 flex justify-between items-center text-[10px] text-slate-500">
+                    <span>Ventilação Natural</span>
+                    <span class="text-emerald-400">Estável</span>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- 2. ACTUATORS & HARDWARE CONTROL PANEL -->
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+            <!-- ACTUATOR 1: GAS SOLENOID VALVE -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between shadow-lg">
+                <div>
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center space-x-3">
+                            <div class="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300 border border-slate-700">
+                                <i class="fa-solid fa-pipe-valve text-lg"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-slate-100">Válvula Solenóide de Gás</h3>
+                                <p class="text-xs text-slate-400">Atuador Principal de Alimentação</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Status Display Box -->
+                    <div id="valveStatusContainer" class="bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-4 mb-4 text-center">
+                        <p class="text-xs uppercase font-bold text-slate-400 tracking-wider">Estado Atual da Válvula</p>
+                        <div class="flex items-center justify-center space-x-2 mt-1">
+                            <span id="valveStatusDot" class="w-3 h-3 rounded-full bg-emerald-500"></span>
+                            <span id="valveStatusText" class="text-xl font-extrabold text-emerald-400 font-mono">ABERTA (FLUXO NORMAL)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <button id="btnToggleValve" onclick="toggleValveState()" class="w-full py-3 px-4 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center justify-center space-x-2 shadow">
+                        <i id="btnValveIcon" class="fa-solid fa-lock text-emerald-400"></i>
+                        <span id="btnValveText">Fechar Válvula Manualmente</span>
+                    </button>
+                    <p class="text-[11px] text-slate-500 text-center">O fechamento imediato bloqueia o suprimento de gás da tubulação central.</p>
+                </div>
+            </div>
+
+            <!-- ACTUATOR 2: EXHAUST / HOOD SYSTEM -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between shadow-lg">
+                <div>
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center space-x-3">
+                            <div class="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300 border border-slate-700">
+                                <i class="fa-solid fa-fan text-lg animate-spin" style="animation-duration: 4s;"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-slate-100">Exaustor / Coifa de Sucção</h3>
+                                <p class="text-xs text-slate-400">Sistema Automático de Ventilação</p>
+                            </div>
+                        </div>
+                        <span id="exhaustSpeedBadge" class="text-xs bg-slate-800 text-emerald-400 px-2.5 py-1 rounded-full border border-slate-700 font-mono font-bold">AUTO: VEL 1</span>
+                    </div>
+
+                    <p class="text-xs text-slate-300 mb-3">Modo de Operação e Velocidade:</p>
+
+                    <!-- Exhaust Mode Selector Buttons -->
+                    <div class="grid grid-cols-3 gap-2 mb-4">
+                        <button id="btnExhaustAuto" onclick="setExhaustMode('AUTO')" class="py-2 rounded-lg text-xs font-bold border transition bg-emerald-600 border-emerald-500 text-white shadow">
+                            AUTOMÁTICO
+                        </button>
+                        <button id="btnExhaustForced" onclick="setExhaustMode('FORCED')" class="py-2 rounded-lg text-xs font-bold border transition bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700">
+                            FORÇADO 100%
+                        </button>
+                        <button id="btnExhaustOff" onclick="setExhaustMode('OFF')" class="py-2 rounded-lg text-xs font-bold border transition bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700">
+                            DESLIGADO
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-slate-950/70 p-3 rounded-xl border border-slate-800 flex items-center justify-between text-xs">
+                    <span class="text-slate-400">Vazão Estimada de Ar:</span>
+                    <span id="exhaustCfm" class="font-mono font-bold text-slate-200">350 m³/h</span>
+                </div>
+            </div>
+
+            <!-- ACTUATOR 3: SAFETY SIREN & ALARM AUDIT -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between shadow-lg">
+                <div>
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center space-x-3">
+                            <div class="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300 border border-slate-700">
+                                <i class="fa-solid fa-bell text-lg"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-slate-100">Sirene Sonora & Alarme</h3>
+                                <p class="text-xs text-slate-400">Aviso Sonoro de Emergência Local</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-slate-950/70 p-3.5 rounded-xl border border-slate-800 mb-4 space-y-2">
+                        <div class="flex justify-between items-center text-xs">
+                            <span class="text-slate-400">Estado da Sirene:</span>
+                            <span id="sirenStatusText" class="font-bold text-emerald-400">EM ESPERA (PRONTO)</span>
+                        </div>
+                        <div class="flex justify-between items-center text-xs">
+                            <span class="text-slate-400">Volume do Alarme:</span>
+                            <span class="font-bold text-slate-200">95 dB (Alta Intensidade)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="testAudioAlarm()" class="py-2.5 px-3 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center justify-center space-x-1.5">
+                        <i class="fa-solid fa-volume-high text-amber-400"></i>
+                        <span>Testar Sirene</span>
+                    </button>
+                    <button onclick="silenceSiren()" class="py-2.5 px-3 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center justify-center space-x-1.5">
+                        <i class="fa-solid fa-bell-slash text-slate-400"></i>
+                        <span>Silenciar</span>
+                    </button>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- 3. REAL-TIME CHART & THRESHOLD SETTINGS -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- REAL-TIME PARAMETER CHART (2 COLS) -->
+            <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+                <div class="flex flex-wrap items-center justify-between mb-4 gap-2">
+                    <div>
+                        <h3 class="font-bold text-slate-100 flex items-center gap-2">
+                            <i class="fa-solid fa-chart-line text-emerald-400"></i>
+                            Histórico de Parâmetros em Tempo Real
+                        </h3>
+                        <p class="text-xs text-slate-400">Monitoramento contínuo dos últimos minutos (Gás, CO e Temp)</p>
+                    </div>
+                    <div class="flex items-center space-x-2 text-xs">
+                        <span class="flex items-center gap-1 text-emerald-400 font-medium">
+                            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Gás GLP
+                        </span>
+                        <span class="flex items-center gap-1 text-amber-400 font-medium ml-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Temperatura
+                        </span>
+                        <span class="flex items-center gap-1 text-sky-400 font-medium ml-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span> Fumaça/CO
+                        </span>
+                    </div>
+                </div>
+                
+                <div class="relative w-full h-72">
+                    <canvas id="telemetryChart"></canvas>
+                </div>
+            </div>
+
+            <!-- THRESHOLD CONFIGURATION PANEL (1 COL) -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+                <div>
+                    <h3 class="font-bold text-slate-100 flex items-center gap-2 mb-1">
+                        <i class="fa-solid fa-sliders text-emerald-400"></i>
+                        Configuração de Limiares
+                    </h3>
+                    <p class="text-xs text-slate-400 mb-5">Ajuste os pontos de gatilho para acionamento de segurança automático.</p>
+
+                    <!-- Gas Threshold Slider -->
+                    <div class="space-y-2 mb-6">
+                        <div class="flex justify-between items-center text-xs">
+                            <label for="inputGasLimit" class="font-semibold text-slate-300">Limite Crítico de Gás (PPM):</label>
+                            <span id="displayGasLimit" class="font-mono font-bold text-emerald-400 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">300 PPM</span>
+                        </div>
+                        <input type="range" id="inputGasLimit" min="100" max="800" step="10" value="300" oninput="updateThresholds()" class="w-full accent-emerald-500 bg-slate-800 h-2 rounded-lg cursor-pointer">
+                        <p class="text-[10px] text-slate-500">PPMs acima deste valor fecham a válvula solenóide instantaneamente.</p>
+                    </div>
+
+                    <!-- Temperature Threshold Slider -->
+                    <div class="space-y-2 mb-6">
+                        <div class="flex justify-between items-center text-xs">
+                            <label for="inputTempLimit" class="font-semibold text-slate-300">Temperatura Máxima (°C):</label>
+                            <span id="displayTempLimit" class="font-mono font-bold text-amber-400 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">45.0 °C</span>
+                        </div>
+                        <input type="range" id="inputTempLimit" min="30" max="75" step="0.5" value="45" oninput="updateThresholds()" class="w-full accent-amber-500 bg-slate-800 h-2 rounded-lg cursor-pointer">
+                        <p class="text-[10px] text-slate-500">Valores superiores disparam alerta térmico de risco de incêndio.</p>
+                    </div>
+
+                    <!-- Auto Exhaust Trigger Toggle -->
+                    <div class="bg-slate-950/60 p-3 rounded-xl border border-slate-800 flex items-center justify-between">
+                        <div>
+                            <p class="text-xs font-bold text-slate-200">Exaustão Automática</p>
+                            <p class="text-[10px] text-slate-400">Ativar coifa 100% ao detectar gás</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="toggleAutoVent" checked class="sr-only peer">
+                            <div class="w-9 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mt-4 pt-3 border-t border-slate-800 text-center">
+                    <button onclick="saveThresholdsNotice()" class="text-xs font-bold text-emerald-400 hover:text-emerald-300 transition">
+                        <i class="fa-solid fa-floppy-disk mr-1"></i> Salvar Parâmetros no Firmware IoT
+                    </button>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- 4. LOG DE EVENTOS E HISTÓRICO DE SEGURANÇA -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+            <div class="flex flex-wrap items-center justify-between mb-4 gap-3">
+                <div>
+                    <h3 class="font-bold text-slate-100 flex items-center gap-2">
+                        <i class="fa-solid fa-list-check text-emerald-400"></i>
+                        Registro de Eventos & Auditoria de Segurança
+                    </h3>
+                    <p class="text-xs text-slate-400">Histórico de verificações automáticas e intervenções do usuário</p>
+                </div>
+
+                <!-- Log Filter Controls -->
+                <div class="flex items-center space-x-2 text-xs">
+                    <button onclick="filterLogs('ALL')" id="filterAll" class="bg-emerald-600 text-white font-bold px-3 py-1 rounded-lg border border-emerald-500 shadow">Todos</button>
+                    <button onclick="filterLogs('WARNING')" id="filterWarning" class="bg-slate-800 text-slate-300 font-semibold px-3 py-1 rounded-lg border border-slate-700 hover:bg-slate-700">Alertas</button>
+                    <button onclick="filterLogs('ACTION')" id="filterAction" class="bg-slate-800 text-slate-300 font-semibold px-3 py-1 rounded-lg border border-slate-700 hover:bg-slate-700">Ações</button>
+                    <button onclick="clearLogTable()" class="text-slate-400 hover:text-rose-400 px-2 py-1 transition" title="Limpar Histórico">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Table Container -->
+            <div class="overflow-x-auto rounded-xl border border-slate-800">
+                <table class="w-full text-left text-xs text-slate-300">
+                    <thead class="bg-slate-950 text-slate-400 uppercase font-mono text-[10px] tracking-wider border-b border-slate-800">
+                        <tr>
+                            <th class="py-3 px-4">Horário / Data</th>
+                            <th class="py-3 px-4">Tipo de Evento</th>
+                            <th class="py-3 px-4">Descrição do Incidente / Ação</th>
+                            <th class="py-3 px-4">Leitura Registrada</th>
+                            <th class="py-3 px-4 text-right">Status do Atuador</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logTableBody" class="divide-y divide-slate-800/60 font-sans">
+                        <!-- Dynamic Log Rows inserted by JS -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="bg-slate-950 border-t border-slate-900 py-6 text-center text-xs text-slate-500">
+        <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="flex items-center space-x-2">
+                <i class="fa-solid fa-shield-halved text-emerald-500"></i>
+                <span class="font-bold text-slate-400">SafeKitchen IoT Hazard Protection System</span>
+            </div>
+            <p>Desenvolvido para Máxima Segurança Residencial & Industrial © 2026</p>
+            <div class="flex items-center space-x-3 text-slate-400">
+                <span class="hover:text-slate-300 cursor-pointer"><i class="fa-solid fa-wifi text-emerald-400 mr-1"></i> Wi-Fi Conectado</span>
+                <span>•</span>
+                <span class="hover:text-slate-300 cursor-pointer"><i class="fa-solid fa-microchip text-slate-400 mr-1"></i> ESP32-S3 Node</span>
+            </div>
+        </div>
+    </footer>
+
+    <!-- EMERGENCY GAS CUTOFF CONFIRMATION MODAL -->
+    <div id="emergencyModal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-red-500/40 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in duration-200">
+            <div class="flex items-center space-x-3 text-red-500">
+                <div class="w-12 h-12 rounded-xl bg-red-950/80 border border-red-500/30 flex items-center justify-center text-red-400 text-2xl">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                </div>
+                <div>
+                    <h3 class="text-lg font-black text-white">CORTE GERAL DE EMERGÊNCIA</h3>
+                    <p class="text-xs text-red-400">Bloqueio Imediato da Válvula Principal</p>
+                </div>
+            </div>
+            <p class="text-sm text-slate-300">
+                Tem certeza que deseja acionar o <strong>corte imediato de gás</strong>? A válvula solenóide será fechada e a exaustão será ligada em potência máxima.
+            </p>
+            <div class="flex justify-end gap-3 pt-2">
+                <button onclick="closeEmergencyModal()" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                    Cancelar
+                </button>
+                <button onclick="confirmEmergencyCutoff()" class="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow transition">
+                    Confirmar Corte Agora
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CODE C++ FIRMWARE ARDUINO ESP32 MODAL -->
+    <div id="cppModal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div class="flex items-center space-x-2 text-emerald-400">
+                    <i class="fa-solid fa-microchip text-xl"></i>
+                    <h3 class="text-base font-bold text-white">Código Fonte C++ (Arduino ESP32 Wi-Fi WebSocket)</h3>
+                </div>
+                <button onclick="closeCppModal()" class="text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-400">
+                Copie e cole este código no <strong>Arduino IDE</strong>. Ele lê os pinos <strong class="text-slate-200">GPIO 34 (MQ-5 Gás)</strong>, <strong class="text-slate-200">GPIO 27 (DHT22 Temperatura/Umidade)</strong> e <strong class="text-slate-200">GPIO 35 (MQ-7 Fumaça)</strong> e transmite via WebSockets JSON para o Dashboard.
+            </p>
+
+            <div class="flex-grow overflow-y-auto bg-slate-950 p-4 rounded-xl border border-slate-800 font-mono text-[11px] text-slate-300 space-y-2 select-all">
+<pre class="text-emerald-300">
+#include &lt;WiFi.h&gt;
+#include &lt;WebSocketsServer.h&gt;
+#include &lt;ArduinoJson.h&gt;
+#include &lt;DHT.h&gt;
+
+const char* ssid = "SUA_REDE_WIFI";
+const char* password = "SENHA_DO_WIFI";
+
+#define PIN_GAS_MQ5 34      // GPIO 34 Analog (ADC1)
+#define PIN_DHT 27          // GPIO 27 Digital
+#define PIN_SMOKE_MQ7 35    // GPIO 35 Analog (ADC1 - funciona com Wi-Fi ligado)
+#define PIN_VALVE_RELAY 18  // GPIO 18 Relé Solenóide
+#define PIN_EXHAUST_RELAY 19// GPIO 19 Relé Exaustor
+#define DHTTYPE DHT22
+
+DHT dht(PIN_DHT, DHTTYPE);
+WebSocketsServer webSocket = WebSocketsServer(81);
+
+void onWebSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length) {
+    if(type == WS_EVT_TEXT) {
+        StaticJsonDocument&lt;256&gt; doc;
+        DeserializationError error = deserializeJson(doc, payload, length);
+        if (error) return;
+
+        const char* cmd = doc["command"];
+        if (cmd != nullptr) {
+            if (strcmp(cmd, "SET_VALVE") == 0) {
+                bool state = doc["value"] | true;
+                digitalWrite(PIN_VALVE_RELAY, state ? HIGH : LOW);
+            } else if (strcmp(cmd, "SET_EXHAUST") == 0) {
+                const char* mode = doc["mode"] | "AUTO";
+                digitalWrite(PIN_EXHAUST_RELAY, strcmp(mode, "FORCED") == 0 ? HIGH : LOW);
+            }
+        }
+    }
+}
+
+void setup() {
+    Serial.begin(115200);
+    pinMode(PIN_VALVE_RELAY, OUTPUT);
+    digitalWrite(PIN_VALVE_RELAY, HIGH);
+    pinMode(PIN_EXHAUST_RELAY, OUTPUT);
+    digitalWrite(PIN_EXHAUST_RELAY, LOW);
+    dht.begin();
+    
+    WiFi.begin(ssid, password);
+    while (WiFi.status() != WL_CONNECTED) { delay(500); }
+    Serial.print("ESP32 IP: "); Serial.println(WiFi.localIP());
+
+    webSocket.begin();
+    webSocket.onEvent(onWebSocketEvent);
+}
+
+void loop() {
+    webSocket.loop();
+    static unsigned long lastSend = 0;
+    if (millis() - lastSend > 2000) {
+        lastSend = millis();
+        int rawGas = analogRead(PIN_GAS_MQ5);
+        int gasPpm = map(rawGas, 0, 4095, 50, 1000);
+        int rawSmoke = analogRead(PIN_SMOKE_MQ7);
+        int smokePpm = map(rawSmoke, 0, 4095, 5, 200);
+        float t = dht.readTemperature();
+        float h = dht.readHumidity();
+
+        StaticJsonDocument&lt;256&gt; doc;
+        doc["gpio34_gas"] = gasPpm;
+        doc["gpio27_temp"] = isnan(t) ? 25.0 : t;
+        doc["gpio27_humidity"] = isnan(h) ? 50 : h;
+        doc["gpio4_smoke"] = smokePpm;
+
+        String output;
+        serializeJson(doc, output);
+        webSocket.broadcastTXT(output);
+    }
+}
+</pre>
+            </div>
+
+            <div class="flex justify-between items-center text-xs">
+                <span class="text-slate-500">Requer bibliotecas: WebSocketsServer, ArduinoJson, DHT sensor library</span>
+                <button onclick="copyCppCode()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-copy"></i> Copiar Código
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- JAVASCRIPT APP LOGIC -->
+    <script>
+        // Global System State
+        const state = {
+            gasPpm: 142,
+            smokePpm: 18,
+            tempC: 26.4,
+            humidity: 58,
+            valveOpen: true,
+            exhaustMode: 'AUTO', // 'AUTO', 'FORCED', 'OFF'
+            exhaustSpeed: 1, // 0, 1, 2, 3
+            sirenActive: false,
+            simulationActive: false,
+            thresholds: {
+                gasLimit: 300,
+                tempLimit: 45.0
+            },
+            logs: [],
+            currentFilter: 'ALL',
+            // ESP32 Wi-Fi & WebSocket State
+            dataSource: 'SIM', // 'SIM' or 'ESP32'
+            wsSocket: null,
+            espIp: '192.168.1.100',
+            wsConnected: false
+        };
+
+        // Chart.js instance & data buffers
+        let telemetryChart;
+        let chartLabels = [];
+        let gasData = [];
+        let tempData = [];
+        let smokeData = [];
+
+        // Audio Context for Alarm Sound Generation
+        let audioCtx = null;
+        let alarmOscillator = null;
+
+        // Initialize App on DOM Load
+        window.onload = function() {
+            initClock();
+            initChart();
+            seedInitialLogs();
+            updateUI();
+
+            // Telemetry Tick Interval (Updates real-time numbers every 2.5 seconds)
+            setInterval(telemetryLoop, 2500);
+        };
+
+        // 1. Digital Clock & Date Updater
+        function initClock() {
+            const updateTime = () => {
+                const now = new Date();
+                const timeEl = document.getElementById('liveClock');
+                const dateEl = document.getElementById('liveDate');
+                if (timeEl) timeEl.innerText = now.toLocaleTimeString('pt-BR');
+                if (dateEl) {
+                    const options = { day: '2-digit', month: 'short', year: 'numeric' };
+                    dateEl.innerText = now.toLocaleDateString('pt-BR', options).toUpperCase();
+                }
+            };
+            updateTime();
+            setInterval(updateTime, 1000);
+        }
+
+        // 2. Chart.js Real-time Telemetry Initializer
+        function initChart() {
+            const ctx = document.getElementById('telemetryChart').getContext('2d');
+            
+            const now = new Date();
+            for (let i = 9; i >= 0; i--) {
+                const d = new Date(now.getTime() - i * 3000);
+                chartLabels.push(d.toLocaleTimeString('pt-BR', { minute: '2-digit', second: '2-digit' }));
+                gasData.push(130 + Math.floor(Math.random() * 20));
+                tempData.push(25.5 + (Math.random() * 1.5));
+                smokeData.push(15 + Math.floor(Math.random() * 5));
+            }
+
+            telemetryChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: chartLabels,
+                    datasets: [
+                        {
+                            label: 'Gás GLP (PPM)',
+                            data: gasData,
+                            borderColor: '#22c55e',
+                            backgroundColor: 'rgba(34, 197, 94, 0.1)',
+                            borderWidth: 2,
+                            tension: 0.3,
+                            fill: true,
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: 'Temperatura (°C)',
+                            data: tempData,
+                            borderColor: '#f59e0b',
+                            backgroundColor: 'rgba(245, 158, 11, 0.05)',
+                            borderWidth: 2,
+                            tension: 0.3,
+                            yAxisID: 'y1'
+                        },
+                        {
+                            label: 'Fumaça (PPM)',
+                            data: smokeData,
+                            borderColor: '#0284c7',
+                            backgroundColor: 'transparent',
+                            borderWidth: 1.5,
+                            borderDash: [4, 4],
+                            tension: 0.3,
+                            yAxisID: 'y'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    scales: {
+                        x: {
+                            grid: { color: 'rgba(51, 65, 85, 0.3)' },
+                            ticks: { color: '#94a3b8', font: { size: 10 } }
+                        },
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            grid: { color: 'rgba(51, 65, 85, 0.3)' },
+                            ticks: { color: '#94a3b8', font: { size: 10 } },
+                            title: { display: true, text: 'PPM (Gás/Fumaça)', color: '#64748b', font: { size: 10 } }
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            grid: { drawOnChartArea: false },
+                            ticks: { color: '#f59e0b', font: { size: 10 } },
+                            title: { display: true, text: 'Temp °C', color: '#f59e0b', font: { size: 10 } }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+        }
+
+        // 3. Automated Hazard & Safety Rule Evaluator
+        function evaluateSafetyRules() {
+            if (state.gasPpm >= state.thresholds.gasLimit) {
+                if (state.valveOpen) {
+                    state.valveOpen = false;
+                    sendEsp32Command({ command: 'SET_VALVE', value: false });
+                    addLog('WARNING', `CRÍTICO: Gás (${state.gasPpm} PPM) excedeu limite (${state.thresholds.gasLimit} PPM). Válvula fechada automaticamente!`, `${state.gasPpm} PPM`, 'FECHADA');
+                }
+                if (document.getElementById('toggleAutoVent').checked && state.exhaustMode !== 'FORCED') {
+                    state.exhaustMode = 'FORCED';
+                    sendEsp32Command({ command: 'SET_EXHAUST', mode: 'FORCED' });
+                }
+                triggerAlarmState(`VAZAMENTO DE GÁS DETECTADO (${state.gasPpm} PPM)! Válvula solenóide travada e exaustor ativado.`);
+            } else if (state.tempC >= state.thresholds.tempLimit) {
+                triggerAlarmState(`ALERTA DE TEMPERATURA CRÍTICA (${state.tempC.toFixed(1)}°C)! Risco de incêndio detectado na cozinha.`);
+            }
+        }
+
+        // 4. UI Dashboard State Synchronizer
+        function updateUI() {
+            // Gas Card Update
+            const valGas = document.getElementById('valGasPpm');
+            const barGas = document.getElementById('barGas');
+            const statusGasText = document.getElementById('statusGasText');
+            const cardGas = document.getElementById('cardGas');
+            const iconBgGas = document.getElementById('iconBgGas');
+
+            if (valGas) valGas.innerHTML = `${state.gasPpm} <span class="text-sm font-normal text-slate-400">PPM</span>`;
+            const gasPct = Math.min(100, Math.max(5, (state.gasPpm / 600) * 100));
+            if (barGas) barGas.style.width = `${gasPct}%`;
+
+            if (state.gasPpm >= state.thresholds.gasLimit) {
+                if (statusGasText) { statusGasText.innerText = "PERIGO / CRÍTICO"; statusGasText.className = "text-red-500 font-bold"; }
+                if (barGas) barGas.className = "h-full bg-red-500 transition-all duration-500 rounded-full animate-pulse";
+                if (cardGas) cardGas.className = "bg-red-950/30 border border-red-500/60 rounded-2xl p-4 transition-all duration-300 relative overflow-hidden group shadow-lg shadow-red-950/50";
+                if (iconBgGas) iconBgGas.className = "p-3 rounded-xl bg-red-900/60 text-red-400 border border-red-500/40 animate-pulse";
+            } else if (state.gasPpm >= state.thresholds.gasLimit * 0.7) {
+                if (statusGasText) { statusGasText.innerText = "ATENÇÃO"; statusGasText.className = "text-amber-400 font-bold"; }
+                if (barGas) barGas.className = "h-full bg-amber-500 transition-all duration-500 rounded-full";
+                if (cardGas) cardGas.className = "bg-amber-950/20 border border-amber-500/40 rounded-2xl p-4 transition-all duration-300 relative overflow-hidden group";
+                if (iconBgGas) iconBgGas.className = "p-3 rounded-xl bg-amber-900/60 text-amber-400 border border-amber-500/40";
+            } else {
+                if (statusGasText) { statusGasText.innerText = "Seguro"; statusGasText.className = "text-emerald-400"; }
+                if (barGas) barGas.className = "h-full bg-emerald-500 transition-all duration-500 rounded-full";
+                if (cardGas) cardGas.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 transition-all duration-300 hover:border-slate-700 relative overflow-hidden group";
+                if (iconBgGas) iconBgGas.className = "p-3 rounded-xl bg-emerald-950/60 text-emerald-400 border border-emerald-500/20";
+            }
+
+            // Smoke Card Update
+            const valSmoke = document.getElementById('valSmokePpm');
+            const barSmoke = document.getElementById('barSmoke');
+            const statusSmokeText = document.getElementById('statusSmokeText');
+            if (valSmoke) valSmoke.innerHTML = `${state.smokePpm} <span class="text-sm font-normal text-slate-400">PPM</span>`;
+            const smokePct = Math.min(100, Math.max(5, (state.smokePpm / 100) * 100));
+            if (barSmoke) barSmoke.style.width = `${smokePct}%`;
+            if (statusSmokeText) {
+                if (state.smokePpm > 40) { statusSmokeText.innerText = "Fumaça Detectada"; statusSmokeText.className = "text-amber-400 font-bold"; }
+                else { statusSmokeText.innerText = "Limpo"; statusSmokeText.className = "text-emerald-400"; }
+            }
+
+            // Temperature Card Update
+            const valTemp = document.getElementById('valTempC');
+            const barTemp = document.getElementById('barTemp');
+            const statusTempText = document.getElementById('statusTempText');
+            const cardTemp = document.getElementById('cardTemp');
+            const iconBgTemp = document.getElementById('iconBgTemp');
+
+            if (valTemp) valTemp.innerHTML = `${state.tempC.toFixed(1)} <span class="text-sm font-normal text-slate-400">°C</span>`;
+            const tempPct = Math.min(100, Math.max(5, (state.tempC / 60) * 100));
+            if (barTemp) barTemp.style.width = `${tempPct}%`;
+
+            if (state.tempC >= state.thresholds.tempLimit) {
+                if (statusTempText) { statusTempText.innerText = "SUPERAQUECIMENTO"; statusTempText.className = "text-red-500 font-bold"; }
+                if (barTemp) barTemp.className = "h-full bg-red-500 transition-all duration-500 rounded-full animate-pulse";
+                if (cardTemp) cardTemp.className = "bg-red-950/30 border border-red-500/60 rounded-2xl p-4 transition-all duration-300 relative overflow-hidden group shadow-lg";
+                if (iconBgTemp) iconBgTemp.className = "p-3 rounded-xl bg-red-900/60 text-red-400 border border-red-500/40 animate-pulse";
+            } else {
+                if (statusTempText) { statusTempText.innerText = "Normal"; statusTempText.className = "text-emerald-400"; }
+                if (barTemp) barTemp.className = "h-full bg-emerald-500 transition-all duration-500 rounded-full";
+                if (cardTemp) cardTemp.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 transition-all duration-300 hover:border-slate-700 relative overflow-hidden group";
+                if (iconBgTemp) iconBgTemp.className = "p-3 rounded-xl bg-emerald-950/60 text-emerald-400 border border-emerald-500/20";
+            }
+
+            // Humidity Card Update
+            const valHum = document.getElementById('valHumidity');
+            const barHum = document.getElementById('barHumidity');
+            if (valHum) valHum.innerHTML = `${state.humidity} <span class="text-sm font-normal text-slate-400">%</span>`;
+            if (barHum) barHum.style.width = `${state.humidity}%`;
+
+            // Valve Status Controls
+            const valveContainer = document.getElementById('valveStatusContainer');
+            const valveDot = document.getElementById('valveStatusDot');
+            const valveText = document.getElementById('valveStatusText');
+            const btnValveText = document.getElementById('btnValveText');
+            const btnValveIcon = document.getElementById('btnValveIcon');
+
+            if (state.valveOpen) {
+                if (valveContainer) valveContainer.className = "bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-4 mb-4 text-center";
+                if (valveDot) valveDot.className = "w-3 h-3 rounded-full bg-emerald-500 pulse-safe";
+                if (valveText) { valveText.innerText = "ABERTA (FLUXO NORMAL)"; valveText.className = "text-xl font-extrabold text-emerald-400 font-mono"; }
+                if (btnValveText) btnValveText.innerText = "Fechar Válvula Manualmente";
+                if (btnValveIcon) btnValveIcon.className = "fa-solid fa-lock-open text-amber-400";
+            } else {
+                if (valveContainer) valveContainer.className = "bg-red-950/60 border border-red-500/50 rounded-xl p-4 mb-4 text-center animate-pulse";
+                if (valveDot) valveDot.className = "w-3 h-3 rounded-full bg-red-500 pulse-danger";
+                if (valveText) { valveText.innerText = "FECHADA (CORTE DE GÁS)"; valveText.className = "text-xl font-extrabold text-red-500 font-mono"; }
+                if (btnValveText) btnValveText.innerText = "Reabrir Válvula de Gás";
+                if (btnValveIcon) btnValveIcon.className = "fa-solid fa-lock text-emerald-400";
+            }
+
+            // Exhaust Fan Speed & Rate
+            const speedBadge = document.getElementById('exhaustSpeedBadge');
+            const cfmText = document.getElementById('exhaustCfm');
+            if (state.exhaustMode === 'AUTO') {
+                const speed = state.gasPpm > 200 ? 3 : (state.gasPpm > 150 ? 2 : 1);
+                if (speedBadge) speedBadge.innerText = `AUTO: VEL ${speed}`;
+                if (cfmText) cfmText.innerText = `${250 + speed * 120} m³/h`;
+            } else if (state.exhaustMode === 'FORCED') {
+                if (speedBadge) speedBadge.innerText = "FORÇADO: 100% TURBO";
+                if (cfmText) cfmText.innerText = "650 m³/h (MÁXIMO)";
+            } else {
+                if (speedBadge) speedBadge.innerText = "DESLIGADO";
+                if (cfmText) cfmText.innerText = "0 m³/h";
+            }
+        }
+
+        // Main Loop simulating live IoT sensor fluctuations or applying WebSocket telemetry
+        function telemetryLoop() {
+            if (state.dataSource === 'SIM' && !state.simulationActive) {
+                state.gasPpm = Math.max(100, Math.min(250, state.gasPpm + Math.floor(Math.random() * 11) - 5));
+                state.tempC = Math.max(20, Math.min(35, state.tempC + (Math.random() * 0.4 - 0.2)));
+                state.smokePpm = Math.max(10, Math.min(40, state.smokePpm + Math.floor(Math.random() * 5) - 2));
+                state.humidity = Math.max(45, Math.min(70, state.humidity + Math.floor(Math.random() * 3) - 1));
+            }
+
+            evaluateSafetyRules();
+
+            // Push data into Chart
+            const timeStr = new Date().toLocaleTimeString('pt-BR', { minute: '2-digit', second: '2-digit' });
+            chartLabels.shift();
+            chartLabels.push(timeStr);
+
+            gasData.shift();
+            gasData.push(state.gasPpm);
+
+            tempData.shift();
+            tempData.push(parseFloat(state.tempC.toFixed(1)));
+
+            smokeData.shift();
+            smokeData.push(state.smokePpm);
+
+            if (telemetryChart) telemetryChart.update();
+
+            updateUI();
+        }
+
+        // --- ESP32 WI-FI WEBSOCKET CONNECTION MANAGEMENT ---
+        function setDataSourceMode(mode) {
+            state.dataSource = mode;
+            const btnSim = document.getElementById('btnModeSim');
+            const btnEsp = document.getElementById('btnModeEsp');
+
+            if (mode === 'SIM') {
+                btnSim.className = "px-2.5 py-1 rounded text-[11px] font-bold transition bg-emerald-600 text-white";
+                btnEsp.className = "px-2.5 py-1 rounded text-[11px] font-bold transition text-slate-400 hover:text-white";
+                addLog('ACTION', 'Fonte de dados alterada para: Modo Simulação', 'Local', 'OK');
+            } else {
+                btnEsp.className = "px-2.5 py-1 rounded text-[11px] font-bold transition bg-emerald-600 text-white";
+                btnSim.className = "px-2.5 py-1 rounded text-[11px] font-bold transition text-slate-400 hover:text-white";
+                addLog('ACTION', 'Fonte de dados alterada para: Hardware ESP32 Wi-Fi', 'Entradas 34, 27, 4', 'AGUARDANDO CONEXÃO');
+                if (!state.wsConnected) {
+                    toggleEsp32Connection();
+                }
+            }
+        }
+
+        function toggleEsp32Connection() {
+            if (state.wsConnected) {
+                disconnectESP32();
+            } else {
+                connectESP32();
+            }
+        }
+
+        function connectESP32() {
+            const ip = document.getElementById('espIpInput').value.trim() || '192.168.1.100';
+            state.espIp = ip;
+            const wsUrl = `ws://${ip}:81`;
+
+            updateEspStatus('CONNECTING', 'Conectando...');
+            addLog('ACTION', `Tentando conectar ao ESP32 no endereço ${wsUrl}...`, 'Wi-Fi', 'PENDENTE');
+
+            try {
+                state.wsSocket = new WebSocket(wsUrl);
+
+                state.wsSocket.onopen = function() {
+                    state.wsConnected = true;
+                    state.dataSource = 'ESP32';
+                    setDataSourceMode('ESP32');
+                    updateEspStatus('CONNECTED', `ESP32 Ao Vivo (${ip})`);
+                    addLog('ACTION', `Conectado com sucesso ao ESP32 em ${ip}!`, 'WebSocket', 'CONECTADO');
+                };
+
+                state.wsSocket.onmessage = function(event) {
+                    try {
+                        const data = JSON.parse(event.data);
+                        handleEsp32Data(data);
+                    } catch (e) {
+                        console.error('Erro ao interpretar JSON do ESP32:', e);
+                    }
+                };
+
+                state.wsSocket.onerror = function(err) {
+                    console.error('Erro no WebSocket ESP32:', err);
+                    updateEspStatus('ERROR', 'Erro de Conexão');
+                };
+
+                state.wsSocket.onclose = function() {
+                    state.wsConnected = false;
+                    updateEspStatus('DISCONNECTED', 'Desconectado');
+                    addLog('WARNING', 'Conexão com ESP32 encerrada ou indisponível.', 'Wi-Fi', 'DESCONECTADO');
+                };
+
+            } catch(e) {
+                updateEspStatus('ERROR', 'Falha ao Iniciar WS');
+            }
+        }
+
+        function disconnectESP32() {
+            if (state.wsSocket) {
+                state.wsSocket.close();
+            }
+            state.wsConnected = false;
+            updateEspStatus('DISCONNECTED', 'Desconectado');
+        }
+
+        function updateEspStatus(statusType, text) {
+            const badge = document.getElementById('espStatusBadge');
+            const dot = document.getElementById('espStatusDot');
+            const label = document.getElementById('espStatusText');
+            const btn = document.getElementById('btnConnectEsp');
+
+            if (label) label.innerText = text;
+
+            if (statusType === 'CONNECTED') {
+                if (dot) dot.className = "w-2 h-2 rounded-full bg-emerald-400 pulse-safe";
+                if (badge) badge.className = "flex items-center space-x-1.5 text-[11px] bg-emerald-950/80 px-2.5 py-1 rounded-full border border-emerald-500/40 text-emerald-400 font-mono";
+                if (btn) {
+                    btn.innerHTML = `<i class="fa-solid fa-plug-circle-xmark text-xs"></i> <span>Desconectar</span>`;
+                    btn.className = "bg-rose-700 hover:bg-rose-600 text-white font-bold px-3 py-1 rounded-lg transition border border-rose-600 flex items-center gap-1.5 shadow";
+                }
+            } else if (statusType === 'CONNECTING') {
+                if (dot) dot.className = "w-2 h-2 rounded-full bg-amber-400 animate-ping";
+                if (badge) badge.className = "flex items-center space-x-1.5 text-[11px] bg-amber-950/80 px-2.5 py-1 rounded-full border border-amber-500/40 text-amber-400 font-mono";
+            } else {
+                if (dot) dot.className = "w-2 h-2 rounded-full bg-slate-500";
+                if (badge) badge.className = "flex items-center space-x-1.5 text-[11px] bg-slate-950 px-2.5 py-1 rounded-full border border-slate-800 text-slate-400 font-mono";
+                if (btn) {
+                    btn.innerHTML = `<i class="fa-solid fa-plug text-xs"></i> <span>Conectar ESP32</span>`;
+                    btn.className = "bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1 rounded-lg transition border border-emerald-500 flex items-center gap-1.5 shadow";
+                }
+            }
+        }
+
+        // Process incoming GPIO Data JSON from ESP32
+        function handleEsp32Data(data) {
+            if (data.gpio34_gas !== undefined) state.gasPpm = parseInt(data.gpio34_gas);
+            if (data.gpio27_temp !== undefined) state.tempC = parseFloat(data.gpio27_temp);
+            if (data.gpio27_humidity !== undefined) state.humidity = parseInt(data.gpio27_humidity);
+            if (data.gpio4_smoke !== undefined) state.smokePpm = parseInt(data.gpio4_smoke);
+
+            evaluateSafetyRules();
+            updateUI();
+        }
+
+        // Send Command to Real ESP32 Hardware over WebSocket
+        function sendEsp32Command(commandObj) {
+            if (state.wsConnected && state.wsSocket) {
+                state.wsSocket.send(JSON.stringify(commandObj));
+            }
+        }
+
+        // Toggle Valve State
+        function toggleValveState() {
+            state.valveOpen = !state.valveOpen;
+            const actionText = state.valveOpen ? "Válvula Reaberta pelo Usuário" : "Válvula Fechada Manualmente";
+            const statusText = state.valveOpen ? "ABERTA" : "FECHADA";
+            
+            sendEsp32Command({ command: 'SET_VALVE', value: state.valveOpen });
+
+            addLog('ACTION', actionText, `${state.gasPpm} PPM`, statusText);
+            updateUI();
+        }
+
+        // Set Exhaust Mode
+        function setExhaustMode(mode) {
+            state.exhaustMode = mode;
+            
+            sendEsp32Command({ command: 'SET_EXHAUST', mode: mode });
+
+            const btnAuto = document.getElementById('btnExhaustAuto');
+            const btnForced = document.getElementById('btnExhaustForced');
+            const btnOff = document.getElementById('btnExhaustOff');
+
+            const defaultClass = "py-2 rounded-lg text-xs font-bold border transition bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700";
+            if (btnAuto) btnAuto.className = defaultClass;
+            if (btnForced) btnForced.className = defaultClass;
+            if (btnOff) btnOff.className = defaultClass;
+
+            if (mode === 'AUTO' && btnAuto) {
+                btnAuto.className = "py-2 rounded-lg text-xs font-bold border transition bg-emerald-600 border-emerald-500 text-white shadow";
+            } else if (mode === 'FORCED' && btnForced) {
+                btnForced.className = "py-2 rounded-lg text-xs font-bold border transition bg-amber-600 border-amber-500 text-white shadow";
+            } else if (mode === 'OFF' && btnOff) {
+                btnOff.className = "py-2 rounded-lg text-xs font-bold border transition bg-rose-700 border-rose-600 text-white shadow";
+            }
+
+            addLog('ACTION', `Modo de Exaustão alterado para: ${mode}`, `Exaustor ${mode}`, 'OK');
+            updateUI();
+        }
+
+        // Trigger Alarm UI Banner & Audio Tone
+        function triggerAlarmState(message) {
+            const banner = document.getElementById('alarmBanner');
+            const bannerText = document.getElementById('alarmBannerText');
+            const statusBadgeContainer = document.getElementById('statusBadgeContainer');
+            const statusBadgeText = document.getElementById('statusBadgeText');
+            const statusPulseDot = document.getElementById('statusPulseDot');
+
+            if (bannerText) bannerText.innerText = message;
+            if (banner) banner.classList.remove('hidden');
+
+            if (statusBadgeContainer) statusBadgeContainer.className = "flex items-center bg-red-950/80 border border-red-500/60 text-red-400 px-3 py-1.5 rounded-full text-xs font-bold space-x-2 animate-pulse";
+            if (statusPulseDot) statusPulseDot.className = "w-2.5 h-2.5 rounded-full bg-red-500 pulse-danger";
+            if (statusBadgeText) statusBadgeText.innerText = "PERIGO: INTERVENÇÃO REQUERIDA";
+            
+            const sirenText = document.getElementById('sirenStatusText');
+            if (sirenText) {
+                sirenText.innerText = "DISPARADA (EMERGÊNCIA)";
+                sirenText.className = "font-bold text-red-500 animate-pulse";
+            }
+
+            startAudioAlarmSynth();
+        }
+
+        // Hide Alarm Banner & Restore status badge
+        function hideAlarmBanner() {
+            const banner = document.getElementById('alarmBanner');
+            if (banner) banner.classList.add('hidden');
+            
+            const statusBadgeContainer = document.getElementById('statusBadgeContainer');
+            const statusBadgeText = document.getElementById('statusBadgeText');
+            const statusPulseDot = document.getElementById('statusPulseDot');
+
+            if (statusBadgeContainer) statusBadgeContainer.className = "flex items-center bg-emerald-950/70 border border-emerald-500/40 text-emerald-400 px-3 py-1.5 rounded-full text-xs font-semibold space-x-2";
+            if (statusPulseDot) statusPulseDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-500 pulse-safe";
+            if (statusBadgeText) statusBadgeText.innerText = "SISTEMA OPERACIONAL / SEGURO";
+
+            const sirenText = document.getElementById('sirenStatusText');
+            if (sirenText) {
+                sirenText.innerText = "EM ESPERA (PRONTO)";
+                sirenText.className = "font-bold text-emerald-400";
+            }
+            
+            stopAudioAlarmSynth();
+        }
+
+        // Audio Alarm Synthesizer via Web Audio API
+        function startAudioAlarmSynth() {
+            if (alarmOscillator) return;
+            try {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                alarmOscillator = audioCtx.createOscillator();
+                const gainNode = audioCtx.createGain();
+
+                alarmOscillator.type = 'sawtooth';
+                alarmOscillator.frequency.setValueAtTime(880, audioCtx.currentTime);
+
+                gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+
+                alarmOscillator.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                alarmOscillator.start();
+            } catch (e) {
+                console.log("Audio play policy or unsupported audio context.");
+            }
+        }
+
+        function stopAudioAlarmSynth() {
+            if (alarmOscillator) {
+                try {
+                    alarmOscillator.stop();
+                    alarmOscillator.disconnect();
+                } catch(e) {}
+                alarmOscillator = null;
+            }
+        }
+
+        function testAudioAlarm() {
+            startAudioAlarmSynth();
+            const sirenText = document.getElementById('sirenStatusText');
+            if (sirenText) {
+                sirenText.innerText = "TESTE DE SIRENE EM EXECUÇÃO";
+                sirenText.className = "font-bold text-amber-400 animate-pulse";
+            }
+            addLog('ACTION', 'Teste sonoro de sirene iniciado', '95 dB', 'TESTE OK');
+
+            setTimeout(() => {
+                stopAudioAlarmSynth();
+                if (sirenText) {
+                    sirenText.innerText = "EM ESPERA (PRONTO)";
+                    sirenText.className = "font-bold text-emerald-400";
+                }
+            }, 3000);
+        }
+
+        function silenceSiren() {
+            stopAudioAlarmSynth();
+            const sirenText = document.getElementById('sirenStatusText');
+            if (sirenText) {
+                sirenText.innerText = "SILENCIADO PELO USUÁRIO";
+                sirenText.className = "font-bold text-slate-400";
+            }
+            addLog('ACTION', 'Sirene de emergência silenciada manualmente', 'Mute', 'DESATIVADA');
+        }
+
+        // Simulation Triggers
+        function simulateGasLeak() {
+            state.simulationActive = true;
+            state.gasPpm = 650;
+            addLog('WARNING', 'SIMULAÇÃO: VAZAMENTO DE GÁS GLP INICIADO', '650 PPM', 'ALERTA');
+            telemetryLoop();
+        }
+
+        function simulateHighTemp() {
+            state.simulationActive = true;
+            state.tempC = 58.5;
+            addLog('WARNING', 'SIMULAÇÃO: SUPERAQUECIMENTO TÉRMICO', '58.5 °C', 'ALERTA');
+            telemetryLoop();
+        }
+
+        function resetSimulation() {
+            state.simulationActive = false;
+            state.gasPpm = 135;
+            state.tempC = 25.8;
+            state.smokePpm = 16;
+            state.valveOpen = true;
+            setExhaustMode('AUTO');
+            hideAlarmBanner();
+            addLog('ACTION', 'Valores de simulação resetados. Parâmetros normalizados.', 'Normal', 'OK');
+            telemetryLoop();
+        }
+
+        // Threshold slider dynamic text updates
+        function updateThresholds() {
+            const gasVal = document.getElementById('inputGasLimit').value;
+            const tempVal = parseFloat(document.getElementById('inputTempLimit').value).toFixed(1);
+
+            state.thresholds.gasLimit = parseInt(gasVal);
+            state.thresholds.tempLimit = parseFloat(tempVal);
+
+            document.getElementById('displayGasLimit').innerText = `${gasVal} PPM`;
+            document.getElementById('gasThresholdLabel').innerText = `Limite: ${gasVal} PPM`;
+
+            document.getElementById('displayTempLimit').innerText = `${tempVal} °C`;
+            document.getElementById('tempThresholdLabel').innerText = `Alerta: ${tempVal} °C`;
+        }
+
+        function saveThresholdsNotice(event) {
+            addLog('ACTION', `Novos limiares salvos: Gás > ${state.thresholds.gasLimit} PPM, Temp > ${state.thresholds.tempLimit}°C`, 'Configuração', 'GRAVADO');
+            
+            if (event && event.currentTarget) {
+                const btn = event.currentTarget;
+                const origText = btn.innerHTML;
+                btn.innerHTML = `<i class="fa-solid fa-check text-emerald-400"></i> Parâmetros Gravados no ESP32!`;
+                setTimeout(() => btn.innerHTML = origText, 2500);
+            }
+        }
+
+        // Emergency Modal Controls
+        function openEmergencyModal() {
+            document.getElementById('emergencyModal').classList.remove('hidden');
+        }
+
+        function closeEmergencyModal() {
+            document.getElementById('emergencyModal').classList.add('hidden');
+        }
+
+        function confirmEmergencyCutoff() {
+            closeEmergencyModal();
+            state.valveOpen = false;
+            sendEsp32Command({ command: 'SET_VALVE', value: false });
+            setExhaustMode('FORCED');
+            triggerAlarmState('Válvula de gás cortada MANUALMENTE via Botão de Emergência!');
+            addLog('WARNING', 'EMERGÊNCIA: Válvula Cortada Manualmente via Painel', 'CORTE TOTAL', 'FECHADA');
+            updateUI();
+        }
+
+        // Activity Log Table Logic
+        function seedInitialLogs() {
+            const now = new Date();
+            const formatTime = (minusMinutes) => {
+                const d = new Date(now.getTime() - minusMinutes * 60000);
+                return d.toLocaleTimeString('pt-BR') + ' - ' + d.toLocaleDateString('pt-BR');
+            };
+
+            state.logs = [
+                { time: formatTime(15), type: 'ACTION', desc: 'Verificação periódica de sensores de gás e temperatura', reading: '138 PPM / 25.1°C', status: 'OK' },
+                { time: formatTime(42), type: 'ACTION', desc: 'Calibração do sensor MQ-5 concluída com sucesso', reading: 'GLP Estável', status: 'CONCLUÍDO' },
+                { time: formatTime(120), type: 'ACTION', desc: 'Teste de estanqueidade e abertura de Válvula Solenóide', reading: 'Pressão 2.8 Bar', status: 'ABERTA' }
+            ];
+            renderLogs();
+        }
+
+        function addLog(type, desc, reading, status) {
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('pt-BR') + ' - ' + now.toLocaleDateString('pt-BR');
+            state.logs.unshift({ time: timeStr, type, desc, reading, status });
+            if (state.logs.length > 25) state.logs.pop();
+            renderLogs();
+        }
+
+        function filterLogs(filterType) {
+            state.currentFilter = filterType;
+            
+            document.getElementById('filterAll').className = filterType === 'ALL' ? "bg-emerald-600 text-white font-bold px-3 py-1 rounded-lg border border-emerald-500 shadow" : "bg-slate-800 text-slate-300 font-semibold px-3 py-1 rounded-lg border border-slate-700 hover:bg-slate-700";
+            document.getElementById('filterWarning').className = filterType === 'WARNING' ? "bg-amber-600 text-white font-bold px-3 py-1 rounded-lg border border-amber-500 shadow" : "bg-slate-800 text-slate-300 font-semibold px-3 py-1 rounded-lg border border-slate-700 hover:bg-slate-700";
+            document.getElementById('filterAction').className = filterType === 'ACTION' ? "bg-sky-600 text-white font-bold px-3 py-1 rounded-lg border border-sky-500 shadow" : "bg-slate-800 text-slate-300 font-semibold px-3 py-1 rounded-lg border border-slate-700 hover:bg-slate-700";
+
+            renderLogs();
+        }
+
+        function clearLogTable() {
+            state.logs = [];
+            renderLogs();
+        }
+
+        function renderLogs() {
+            const tbody = document.getElementById('logTableBody');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+
+            const filtered = state.logs.filter(log => {
+                if (state.currentFilter === 'ALL') return true;
+                return log.type === state.currentFilter;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-slate-500 font-mono">Nenhum evento registrado no filtro atual.</td></tr>`;
+                return;
+            }
+
+            filtered.forEach(log => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-800/40 transition";
+
+                let badgeClass = "bg-emerald-950 text-emerald-400 border border-emerald-500/30";
+                let icon = '<i class="fa-solid fa-circle-check mr-1"></i>';
+                
+                if (log.type === 'WARNING') {
+                    badgeClass = "bg-red-950 text-red-400 border border-red-500/40 animate-pulse";
+                    icon = '<i class="fa-solid fa-triangle-exclamation mr-1"></i>';
+                } else if (log.type === 'ACTION') {
+                    badgeClass = "bg-sky-950 text-sky-400 border border-sky-500/30";
+                    icon = '<i class="fa-solid fa-gear mr-1"></i>';
+                }
+
+                tr.innerHTML = `
+                    <td class="py-2.5 px-4 font-mono text-[11px] text-slate-400">${log.time}</td>
+                    <td class="py-2.5 px-4">
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${badgeClass}">
+                            ${icon} ${log.type === 'WARNING' ? 'ALERTA' : 'AÇÃO'}
+                        </span>
+                    </td>
+                    <td class="py-2.5 px-4 font-medium text-slate-200">${log.desc}</td>
+                    <td class="py-2.5 px-4 font-mono text-slate-400">${log.reading}</td>
+                    <td class="py-2.5 px-4 text-right font-mono font-bold text-slate-300">${log.status}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // C++ Firmware Code Modal Trigger
+        function openCppModal() {
+            document.getElementById('cppModal').classList.remove('hidden');
+        }
+
+        function closeCppModal() {
+            document.getElementById('cppModal').classList.add('hidden');
+        }
+
+        function copyCppCode(event) {
+            const textToCopy = document.querySelector('#cppModal pre').innerText;
+            const dummy = document.createElement("textarea");
+            document.body.appendChild(dummy);
+            dummy.value = textToCopy;
+            dummy.select();
+            document.execCommand("copy");
+            document.body.removeChild(dummy);
+
+            if (event && event.currentTarget) {
+                const btn = event.currentTarget;
+                btn.innerHTML = `<i class="fa-solid fa-check"></i> Copiado!`;
+                setTimeout(() => btn.innerHTML = `<i class="fa-solid fa-copy"></i> Copiar Código`, 2000);
+            }
+        }
+    </script>
+</body>
+</html>
